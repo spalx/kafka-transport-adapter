@@ -6,6 +6,7 @@ import {
   logLevel,
   LogEntry,
   KafkaMessage,
+  SASLOptions,
 } from 'kafkajs';
 import { logger, kafkaLogger } from '@spalx/common-loggers-pkg';
 
@@ -19,12 +20,13 @@ class KafkaService {
   private consumer: Consumer;
   private admin: Admin;
 
-  constructor(broker: string, clientId: string) {
+  constructor(broker: string, clientId: string, sasl?: SASLOptions) {
     const kafka = new Kafka({
       clientId,
       brokers: [broker],
       logLevel: logLevel.ERROR,
       logCreator: this.createLogger(),
+      ...(sasl ? { sasl } : {}),
     });
     this.producer = kafka.producer();
     this.consumer = kafka.consumer({ groupId: `${clientId}-group` });
