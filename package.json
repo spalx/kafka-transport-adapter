@@ -1,20 +1,26 @@
 {
   "name": "@spalx/kafka-transport-adapter",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "test": "tsc && node --test 'test/*.test.ts'"
   },
   "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
     "@spalx/app-life-cycle-pkg": "^1.1.0",
     "@spalx/common-loggers-pkg": "^1.0.5",
-    "kafkajs": "^2.2.4",
     "@spalx/service-discovery-pkg": "^1.0.9",
-    "@spalx/transport-pkg": "^1.4.0"
+    "@spalx/transport-pkg": "^1.4.0",
+    "kafkajs": "^2.2.4"
   },
   "devDependencies": {
+    "@opentelemetry/context-async-hooks": "3.1.2",
+    "@opentelemetry/sdk-metrics": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
     "@types/node": "^22.20.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "winston-transport": "^4.9.0"
   }
 }

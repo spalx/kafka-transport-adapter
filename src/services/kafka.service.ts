@@ -5,13 +5,15 @@ import {
   Admin,
   logLevel,
   LogEntry,
-  KafkaMessage,
   SASLOptions,
 } from 'kafkajs';
 import { logger, kafkaLogger } from '@spalx/common-loggers-pkg';
 
+import ConsumedMessageProcessor from './consumed-message-processor';
+import { TopicHandler } from '../interfaces/consumed-message.interface';
+
 class KafkaService {
-  private topicHandlers: Record<string, (message: KafkaMessage) => Promise<void>> = {};
+  private topicHandlers: Record<string, TopicHandler> = {};
   private isProducerConnected: boolean = false;
   private isConsumerConnected: boolean = false;
   private isConsumerJoined: boolean = false;
@@ -19,8 +21,9 @@ class KafkaService {
   private producer: Producer;
   private consumer: Consumer;
   private admin: Admin;
+  private processor: ConsumedMessageProcessor;
 
-  constructor(broker: string, clientId: string, sasl?: SASLOptions) {
+  constructor(broker: string, clientId: string, sasl?: SASLOptions, deadLetterTopic?: string) {
     const kafka = new Kafka({
       clientId,
       brokers: [broker],
@@ -31,6 +34,9 @@ class KafkaService {
     this.producer = kafka.producer();
     this.consumer = kafka.consumer({ groupId: `${clientId}-group` });
     this.admin = kafka.admin();
+    this.processor = new ConsumedMessageProcessor(deadLetterTopic, async (topic, message) => {
+      await this.producer.send({ topic, messages: [message] });
+    });
 
     const { GROUP_JOIN } = this.consumer.events;
     this.consumer.on(GROUP_JOIN, () => {
@@ -72,12 +78,15 @@ class KafkaService {
   }
 
   async sendMessage(topic: string, message: object): Promise<void> {
+    const value = JSON.stringify(message);
     await this.producer.send({
       topic,
-      messages: [{ value: JSON.stringify(message) }],
+      messages: [{ value }],
     });
 
-    kafkaLogger.info(`Message sent: ${JSON.stringify(message)} to ${topic}`);
+    // Bodies can carry personal data, so only what identifies the event is logged.
+    const correlationId = (message as { correlation_id?: unknown }).correlation_id;
+    kafkaLogger.info(`Message sent: ${topic} ${typeof correlationId === 'string' ? correlationId : '-'} (${Buffer.byteLength(value)} bytes)`);
   }
 
   async disconnectProducer(): Promise<void> {
@@ -103,7 +112,7 @@ class KafkaService {
     }
   }
 
-  subscribe(topics: Record<string, (message: KafkaMessage) => Promise<void>>): void {
+  subscribe(topics: Record<string, TopicHandler>): void {
     Object.assign(this.topicHandlers, topics);
   }
 
@@ -119,25 +128,14 @@ class KafkaService {
     logger.info('Subscribed to Kafka topics: ' + topicsKeys.join(', '));
 
     await this.consumer.run({
-      eachMessage: async ({ topic, message }) => {
-        kafkaLogger.info(`Received message: ${message.value?.toString()} from ${topic}`);
-
-        if (this.topicHandlers[topic] && message.value) {
-          try {
-            const parsedMessage = JSON.parse(message.value.toString());
-
-            try {
-              await this.topicHandlers[topic](parsedMessage);
-              kafkaLogger.info(`Message processed successfully for topic ${topic}`);
-            } catch (processingError) {
-              kafkaLogger.error(`Error processing message for topic ${topic}:`, processingError);
-            }
-          } catch (parsingError) {
-            kafkaLogger.error(`Failed to parse message for topic ${topic}`, parsingError);
-          }
-        } else {
-          kafkaLogger.warn(`No handler defined for topic: ${topic}`);
+      eachMessage: async (payload) => {
+        const handler = this.topicHandlers[payload.topic];
+        if (!handler) {
+          kafkaLogger.warn(`No handler defined for topic: ${payload.topic}`);
+          return;
         }
+
+        await this.processor.process(payload, handler);
       },
     });
   }

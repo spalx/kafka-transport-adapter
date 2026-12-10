@@ -20,7 +20,12 @@ class KafkaTransportAdapter extends TransportAdapter implements IAppPkg {
   async init(): Promise<void> {
     const kafkaService: ServiceDTO = await serviceDiscoveryService.getService('kafka');
 
-    this.kafkaService = new KafkaService(`${kafkaService.host}:${kafkaService.port}`, this.clientId, this.options.sasl);
+    this.kafkaService = new KafkaService(
+      `${kafkaService.host}:${kafkaService.port}`,
+      this.clientId,
+      this.options.sasl,
+      this.options.deadLetterTopic
+    );
 
     const actionsToProduce: string[] = transportService.getBroadcastableActions();
     const actionsToConsume: Record<string, (req: CorrelatedMessage) => Promise<void>> = transportService.getSubscribedBroadcastableActions();
